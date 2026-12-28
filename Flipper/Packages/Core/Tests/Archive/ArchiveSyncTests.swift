@@ -4,6 +4,57 @@
 import XCTest
 
 class ArchiveSyncTests: XCTestCase {
+    func testCanceledSyncKeepsPendingKeys() async throws {
+        let flipperArchive = InMemoryArchive()
+        let mobileArchive = InMemoryArchive()
+        let manifest = InMemoryManifest()
+
+        let paths: [Path] = ["/any/nfc/one.nfc", "/any/nfc/two.nfc"]
+        for path in paths {
+            try await mobileArchive.upsert("content", at: path)
+        }
+
+        let archiveSync = ArchiveSync(
+            flipperArchive: flipperArchive,
+            mobileArchive: mobileArchive,
+            syncedManifest: manifest)
+
+        do {
+            // cancel after the first key
+            _ = try await archiveSync.run { progress in
+                if case .syncFile = progress {
+                    archiveSync.cancel()
+                }
+            }
+            XCTFail("didn't throw an error")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+
+        _ = try await archiveSync.run { _ in }
+
+        for path in paths {
+            let onMobile = try await mobileArchive.read(path)
+            XCTAssertEqual(onMobile, "content")
+            let onFlipper = try await flipperArchive.read(path)
+            XCTAssertEqual(onFlipper, "content")
+        }
+    }
+
+    func testCancelWhenIdle() async throws {
+        let mobileArchive = InMemoryArchive()
+        try await mobileArchive.upsert("content", at: "/any/nfc/key.nfc")
+
+        let archiveSync = ArchiveSync(
+            flipperArchive: InMemoryArchive(),
+            mobileArchive: mobileArchive,
+            syncedManifest: InMemoryManifest())
+
+        archiveSync.cancel()
+        let changesCount = try await archiveSync.run { _ in }
+        XCTAssertEqual(changesCount, 1)
+    }
+
     func testSyncNoChanges() async throws {
         let flipperArchive = InMemoryArchive()
         let mobileArchive = InMemoryArchive()
@@ -16,7 +67,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 0)
@@ -36,7 +87,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -62,7 +113,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -91,7 +142,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -122,7 +173,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -151,7 +202,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 0.75, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -191,7 +242,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 1)
@@ -234,7 +285,7 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
 
         XCTAssertEqual(progress.first ?? 0.0, 0.5, accuracy: 0.001)
@@ -279,12 +330,23 @@ class ArchiveSyncTests: XCTestCase {
 
         var progress: [Double] = []
         let changesCount = try await archiveSync.run {
-            progress.append($0)
+            progress.append($0.fraction)
         }
         XCTAssertEqual(progress, [0.5, 1.0])
         XCTAssertEqual(changesCount, 0)
 
         let items = try await manifest.get().items
         XCTAssertEqual(items.count, 0)
+    }
+}
+
+private extension Synchronization.Progress {
+    var fraction: Double {
+        switch self {
+        case .prepare: return 0
+        case .syncManifest(let value): return value
+        case .syncFile(let value, _): return value
+        case .done: return 1
+        }
     }
 }

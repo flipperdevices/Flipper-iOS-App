@@ -87,8 +87,10 @@ class ArchiveSync: ArchiveSyncProtocol {
         let sortedActions = sortActions(actions)
 
         for (path, action) in sortedActions {
+            // NOTE: don't update synced manifest, otherwise pending keys
+            // will be considered as synced and deleted by the next sync
             guard state != .canceled else {
-                break
+                throw CancellationError()
             }
             switch action {
             case .update(.mobile):
@@ -132,6 +134,7 @@ class ArchiveSync: ArchiveSyncProtocol {
     }
 
     func cancel() {
+        guard state == .running else { return }
         state = .canceled
     }
 

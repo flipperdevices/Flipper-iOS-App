@@ -1,7 +1,12 @@
 import Peripheral
 
 class NotesArchive: FileSystemArchive {
-    init(storage: FileSystemArchiveAPI) {
-        super.init(storage: storage, root: "notes")
+    init(
+        storage: FileSystemArchiveAPI,
+        directory: String = .defaultArchive
+    ) {
+        super.init(
+            storage: storage,
+            root: .init(string: directory).appending("notes"))
     }
 }

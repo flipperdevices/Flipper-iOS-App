@@ -124,6 +124,11 @@ struct ArchiveView: View {
             .onReceive(archive.added) { (item, shouldOpen) in
                 onItemAdded(item: item, open: shouldOpen)
             }
+            // NOTE: opened keys belong to the archive of another flipper
+            .onReceive(archive.switched) {
+                path = .init()
+                predicate = ""
+            }
             .notification(isPresented: notifications.archive.showImported) {
                 ImportedBanner(itemName: importedName)
             }

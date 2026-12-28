@@ -7,9 +7,18 @@ struct ConnectionView: View {
     @EnvironmentObject var central: Central
     @Environment(\.dismiss) private var dismiss
 
+    // shown from the list of paired flippers instead of the welcome screen
+    var isAddingFlipper = false
+
     @State private var showHelpSheet = false
     @State private var isCanceledOrInvalidPin = false
     @State private var lastUUID: UUID?
+
+    var flippers: [Flipper] {
+        central.flippers.filter { flipper in
+            !device.flippers.contains { $0.id == flipper.id }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +49,7 @@ struct ConnectionView: View {
                 .padding(.bottom, 32)
                 .padding(.top, 74)
 
-                if central.flippers.isEmpty {
+                if flippers.isEmpty {
                     if central.isScanTimeout {
                         ScanTimeoutView {
                             central.startScan()
@@ -52,13 +61,12 @@ struct ConnectionView: View {
                 } else {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 14) {
-                            ForEach(central.flippers) { flipper in
+                            ForEach(flippers) { flipper in
                                 ConnectionRow(
                                     flipper: flipper,
                                     isConnecting: central.isConnecting
                                 ) {
-                                    lastUUID = flipper.id
-                                    central.connect(to: flipper.id)
+                                    connect(to: flipper.id)
                                 }
                             }
                         }
@@ -71,12 +79,13 @@ struct ConnectionView: View {
             }
 
             Spacer()
-            Button("Skip connection") {
-                device.forgetDevice()
-                router.hideWelcomeScreen()
+            if !isAddingFlipper {
+                Button("Skip connection") {
+                    router.hideWelcomeScreen()
+                }
+                .padding(.bottom, onMac ? 140 : 8)
+                .disabled(central.isConnecting)
             }
-            .padding(.bottom, onMac ? 140 : 8)
-            .disabled(central.isConnecting)
         }
         .padding(.horizontal, 16)
         .background(Color.background)
@@ -117,7 +126,7 @@ struct ConnectionView: View {
             Button("Cancel") {}
             Button("Retry") {
                 if let uuid = lastUUID {
-                    central.connect(to: uuid)
+                    connect(to: uuid)
                 }
             }
         } message: {
@@ -125,6 +134,7 @@ struct ConnectionView: View {
                  "code was entered incorrectly")
         }
         .onAppear {
+            device.startPairing()
             if central.state == .poweredOn {
                 central.startScan()
             } else {
@@ -133,6 +143,7 @@ struct ConnectionView: View {
         }
         .onDisappear {
             central.stopScan()
+            device.endPairing()
         }
         .onChange(of: central.state) { state in
             if state == .poweredOn {
@@ -144,5 +155,17 @@ struct ConnectionView: View {
                 isCanceledOrInvalidPin = true
             }
         }
+        .onChange(of: device.flippers) { flippers in
+            let isAdded = flippers.contains { $0.id == lastUUID }
+            if isAddingFlipper, isAdded {
+                dismiss()
+            }
+        }
+    }
+
+    func connect(to id: UUID) {
+        lastUUID = id
+        device.pair(with: id)
+        central.connect(to: id)
     }
 }

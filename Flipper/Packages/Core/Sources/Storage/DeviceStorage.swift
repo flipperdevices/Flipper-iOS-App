@@ -1,3 +1,3 @@
-public protocol DeviceStorage {
-    var flipper: Flipper? { get set }
+protocol DeviceStorage {
+    var devices: PairedDevices { get set }
 }

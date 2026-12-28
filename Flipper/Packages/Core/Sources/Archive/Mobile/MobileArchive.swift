@@ -4,8 +4,13 @@ import Foundation
 class MobileArchive: FileSystemArchive {
     private var _manifest: Manifest?
 
-    init(storage: FileSystemArchiveAPI) {
-        super.init(storage: storage, root: "mobile")
+    init(
+        storage: FileSystemArchiveAPI,
+        directory: String = .defaultArchive
+    ) {
+        super.init(
+            storage: storage,
+            root: .init(string: directory).appending("mobile"))
     }
 
     override func getManifest(
@@ -41,6 +46,6 @@ extension MobileArchive: Compressable {
         guard let storage = storage as? FileStorage else {
             return nil
         }
-        return await storage.archive("mobile")
+        return await storage.archive(root.string)
     }
 }

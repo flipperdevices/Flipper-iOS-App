@@ -3,11 +3,11 @@ import Peripheral
 import Foundation
 
 class FlipperStorageAPI: StorageAPI {
-    private var rpc: Session { pairedDevice.session }
-    private let pairedDevice: PairedDevice
+    private var rpc: Session { sessionProvider.session }
+    private let sessionProvider: SessionProvider
 
-    init(pairedDevice: PairedDevice) {
-        self.pairedDevice = pairedDevice
+    init(sessionProvider: SessionProvider) {
+        self.sessionProvider = sessionProvider
     }
 
     func space(of path: Path) async throws -> Peripheral.StorageSpace {
