@@ -2,7 +2,15 @@ import Peripheral
 
 class MobileFavorites: FavoritesStorage {
     let storage: FileStorage = .init()
-    var path: Path = "mobile_favorites.txt"
+    let path: Path
+
+    init(directory: String = .defaultArchive) {
+        self.path = Self.path(in: directory)
+    }
+
+    static func path(in directory: String) -> Path {
+        .init(string: directory).appending("mobile_favorites.txt")
+    }
 
     func read() async throws -> Favorites {
         await storage.isExists(path)

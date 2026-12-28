@@ -66,6 +66,7 @@ struct DeviceView: View {
     enum Destination {
         case info
         case options
+        case flippers
     }
 
     var body: some View {
@@ -108,6 +109,16 @@ struct DeviceView: View {
 
                         VStack(spacing: 24) {
                             VStack(spacing: 0) {
+                                if !device.flippers.isEmpty {
+                                    NavigationButton(
+                                        image: "Connect",
+                                        title: "My Flippers",
+                                        destination: Destination.flippers
+                                    )
+
+                                    Divider()
+                                }
+
                                 NavigationButton(
                                     image: "Options",
                                     title: "Options",
@@ -186,20 +197,13 @@ struct DeviceView: View {
                     }
                 }
                 .background(Color.background)
-                .confirmationDialog(
-                    "Forget Flipper?",
+                .forgetFlipperDialog(
                     isPresented: $showForgetAction,
-                    titleVisibility: .visible,
-                    presenting: flipper
-                ) { _ in
-                    Button("Forget Flipper", role: .destructive) {
-                        device.forgetDevice()
+                    flipper: flipper
+                ) {
+                    if let flipper {
+                        device.forget(flipper)
                     }
-                } message: { flipper in
-                    Text(
-                        "App will no longer be paired with " +
-                        "Flipper \(flipper.name)"
-                    )
                 }
                 .refreshable(isEnabled: isDeviceAvailable) {
                     updateModel.updateAvailableFirmware()
@@ -211,6 +215,7 @@ struct DeviceView: View {
                 switch destination {
                 case .info: DeviceInfoView()
                 case .options: OptionsView()
+                case .flippers: FlippersView()
                 }
             }
         }

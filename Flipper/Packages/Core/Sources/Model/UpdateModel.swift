@@ -135,6 +135,10 @@ public class UpdateModel: ObservableObject {
     }
 
     func onFlipperChanged(_ oldValue: Flipper?) {
+        if let oldValue, oldValue.id != flipper?.id {
+            onFlipperSwitched()
+        }
+
         if flipper?.state == .disconnected {
             resetFlipperState()
         }
@@ -148,6 +152,15 @@ public class UpdateModel: ObservableObject {
         switch state {
         case .update(.progress): break
         default: updateState()
+        }
+    }
+
+    func onFlipperSwitched() {
+        resetFlipperState()
+        intent = nil
+        // NOTE: the result belongs to another flipper
+        if case .update(.result) = state {
+            state = .loading
         }
     }
 

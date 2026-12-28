@@ -19,6 +19,7 @@ public class Device: ObservableObject {
     @Published public var isLocked = false
 
     @Published public var flipper: Flipper?
+    @Published public private(set) var flippers: [Flipper] = []
     @Published public var storageInfo: StorageInfo?
     @Published public private(set) var frame: ScreenFrame?
 
@@ -49,6 +50,11 @@ public class Device: ObservableObject {
     }
 
     private func subscribeToPublishers() {
+        pairedDevice.flippers
+            .receive(on: DispatchQueue.main)
+            .assign(to: \.flippers, on: self)
+            .store(in: &cancellables)
+
         pairedDevice.flipper
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newValue in
@@ -71,10 +77,27 @@ public class Device: ObservableObject {
     // MARK: Device Events
 
     func onFlipperChanged(_ oldValue: Flipper?) {
-        updateState(oldValue?.state ?? .disconnected)
+        if oldValue?.id == flipper?.id {
+            updateState(oldValue?.state ?? .disconnected)
+        } else {
+            if oldValue != nil {
+                resetState()
+            }
+            updateState(.disconnected)
+        }
         if oldValue?.information != flipper?.information {
             reportGATTInfo()
         }
+    }
+
+    private func resetState() {
+        status = .disconnected
+        storageInfo = nil
+        info = .init()
+        isInfoReady = false
+        frame = nil
+        // NOTE: will be updated by synchronization
+        UserDefaultsStorage.shared.hasReaderLog = false
     }
 
     // MARK: Status
@@ -119,9 +142,11 @@ public class Device: ObservableObject {
     }
 
     func didConnect() {
+        // NOTE: another flipper may be selected in the meantime
+        let id = flipper?.id
         Task {
             do {
-                try await waitForProtobufVersion()
+                try await waitForProtobufVersion(for: id)
                 guard validateFirmwareVersion() else {
                     disconnect()
                     return
@@ -150,9 +175,12 @@ public class Device: ObservableObject {
         connect()
     }
 
-    func waitForProtobufVersion() async throws {
+    func waitForProtobufVersion(for id: UUID?) async throws {
         while true {
             try await Task.sleep(nanoseconds: 100 * 1_000_000)
+            guard flipper?.id == id, flipper?.state == .connected else {
+                throw CancellationError()
+            }
 
             guard flipper?.hasProtobufVersion != nil else { continue }
             guard flipper?.hasProtobufVersion == true else { return }
@@ -200,16 +228,59 @@ public class Device: ObservableObject {
         pairedDevice.disconnect()
     }
 
-    public func forgetDevice() {
-        pairedDevice.forget()
+    // MARK: Management
+
+    public func select(_ flipper: Flipper) {
+        guard flipper.id != pairedDevice.selectedID else { return }
+        logger.info("switching flipper")
+        pairedDevice.select(flipper.id)
+        connect()
+    }
+
+    public func forget(_ flipper: Flipper) {
+        let isSelected = flipper.id == pairedDevice.selectedID
+        pairedDevice.forget(flipper.id)
+        // another one has been selected
+        if isSelected, pairedDevice.selectedID != nil {
+            connect()
+        }
+    }
+
+    // MARK: Pairing
+
+    private var resumeAfterPairing: UUID?
+
+    public func startPairing() {
+        switch flipper?.state {
+        case .connected, .connecting: resumeAfterPairing = flipper?.id
+        default: resumeAfterPairing = nil
+        }
+        pairedDevice.startPairing()
+    }
+
+    public func pair(with id: UUID) {
+        reconnectOnDisconnect = true
+        pairedDevice.pair(with: id)
+    }
+
+    // NOTE: does nothing if the flipper is paired already
+    public func endPairing() {
+        pairedDevice.cancelPairing()
+        if let id = resumeAfterPairing, id == pairedDevice.selectedID {
+            connect()
+        }
+        resumeAfterPairing = nil
     }
 
     // MARK: API
 
     private func loadStorageInfo() async throws {
+        let id = flipper?.id
         var storageInfo = StorageInfo()
         defer {
-            self.storageInfo = storageInfo
+            if flipper?.id == id {
+                self.storageInfo = storageInfo
+            }
         }
         do {
             storageInfo.internal = try await storage.space(of: "/int")

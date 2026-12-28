@@ -62,10 +62,15 @@ public class Archive {
     }()
 
     var isLoading = false
+    private var loading: Task<Void, Never>?
+
+    func waitUntilLoaded() async {
+        await loading?.value
+    }
 
     func load() {
         isLoading = true
-        Task {
+        loading = Task {
             do {
                 _items.value = try await loadItems(
                     from: mobileArchive,

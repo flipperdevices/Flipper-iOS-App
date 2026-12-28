@@ -13,7 +13,8 @@ public class Synchronization: ObservableObject {
     private var system: SystemAPI
     private var storage: StorageAPI
 
-    private var archive: Archive
+    private let library: ArchiveLibrary
+    private var archive: Archive { library.current }
     private var cancellables: [AnyCancellable] = .init()
 
     private var isSyncingDisabled: Bool {
@@ -37,12 +38,12 @@ public class Synchronization: ObservableObject {
     }
 
     init(
-        archive: Archive,
+        library: ArchiveLibrary,
         device: Device,
         system: SystemAPI,
         storage: StorageAPI
     ) {
-        self.archive = archive
+        self.library = library
         self.device = device
         self.system = system
         self.storage = storage
@@ -73,6 +74,8 @@ public class Synchronization: ObservableObject {
 
     public func start(syncDateTime: Bool = false) {
         Task {
+            // NOTE: another flipper may be selected in the meantime
+            let id = device.flipper?.id
             do {
                 guard device.status == .connected else { return }
                 logger.info("synchronize")
@@ -86,12 +89,15 @@ public class Synchronization: ObservableObject {
                 try await synchronizeMFLogFile()
                 try await synchronizeArchive()
 
+                guard device.flipper?.id == id else { return }
                 device.status = .synchronized
                 try await Task.sleep(nanoseconds: 3_000 * 1_000_000)
+                guard device.flipper?.id == id else { return }
                 guard device.status == .synchronized else { return }
                 device.status = .connected
             } catch {
                 logger.error("synchronize: \(error)")
+                guard device.flipper?.id == id else { return }
                 if device.status == .synchronizing {
                     device.status = .connected
                 }
@@ -105,6 +111,7 @@ public class Synchronization: ObservableObject {
     }
 
     private func synchronizeArchive() async throws {
+        let archive = archive
         var changesCount = 0
         let time = try await measure {
             changesCount = try await archive.synchronize { progress in
@@ -113,7 +120,10 @@ public class Synchronization: ObservableObject {
                 }
             }
         }
-        reportSynchronizationResult(time: time, changesCount: changesCount)
+        reportSynchronizationResult(
+            archive: archive,
+            time: time,
+            changesCount: changesCount)
         logger.info("syncing archive: \(time) ms")
     }
 
@@ -138,7 +148,11 @@ public class Synchronization: ObservableObject {
 
     // MARK: Analytics
 
-    func reportSynchronizationResult(time: Int, changesCount: Int) {
+    func reportSynchronizationResult(
+        archive: Archive,
+        time: Int,
+        changesCount: Int
+    ) {
         analytics.synchronizationResult(
             subGHzCount: archive._items.value.count { $0.kind == .subghz },
             rfidCount: archive._items.value.count { $0.kind == .rfid },

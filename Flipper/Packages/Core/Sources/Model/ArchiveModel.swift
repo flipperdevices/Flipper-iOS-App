@@ -7,29 +7,43 @@ import Peripheral
 public class ArchiveModel: ObservableObject {
     let synchronization: Synchronization
 
-    private let archive: Archive
+    private let library: ArchiveLibrary
+    private var archive: Archive { library.current }
     private var cancellables: [AnyCancellable] = .init()
 
     @Published public private(set) var items: [ArchiveItem] = []
     @Published public private(set) var deleted: [ArchiveItem] = []
 
+    // sent when another flipper's archive is opened
+    public let switched = PassthroughSubject<Void, Never>()
+
     public let added = PassthroughSubject<(ArchiveItem, Bool), Never>()
 
-    public init(archive: Archive, synchronization: Synchronization) {
-        self.archive = archive
+    init(library: ArchiveLibrary, synchronization: Synchronization) {
+        self.library = library
         self.synchronization = synchronization
         subscribeToPublishers()
     }
 
     func subscribeToPublishers() {
-        archive.items
+        library.publisher
+            .map { $0.items }
+            .switchToLatest()
             .receive(on: DispatchQueue.main)
             .assign(to: \.items, on: self)
             .store(in: &cancellables)
 
-        archive.deletedItems
+        library.publisher
+            .map { $0.deletedItems }
+            .switchToLatest()
             .receive(on: DispatchQueue.main)
             .assign(to: \.deleted, on: self)
+            .store(in: &cancellables)
+
+        library.publisher
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.switched.send() }
             .store(in: &cancellables)
     }
 

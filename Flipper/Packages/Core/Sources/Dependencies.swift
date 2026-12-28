@@ -62,33 +62,50 @@ public final class Dependencies: ObservableObject, Sendable {
 
     // archive
 
-    lazy var mobileArchive: ArchiveProtocol & Compressable = {
-        MobileArchive(storage: FileStorage())
+    private lazy var library: ArchiveLibrary = {
+        .init(pairedDevice: pairedDevice) { [pairedDevice] directory in
+            Self.makeArchive(at: directory, pairedDevice: pairedDevice)
+        }
     }()
 
-    public lazy var archive: Archive = {
-        let mobileFavorites = MobileFavorites()
-        let syncedManifest = SyncedManifest()
+    private static func makeArchive(
+        at directory: String,
+        pairedDevice: PairedDevice
+    ) -> Archive {
+        let flipperStorage = FlipperStorageAPI(
+            sessionProvider: ArchiveSessionProvider(
+                pairedDevice: pairedDevice,
+                directory: directory))
+
+        let mobileArchive = MobileArchive(
+            storage: FileStorage(),
+            directory: directory)
+        let mobileFavorites = MobileFavorites(directory: directory)
+        let syncedManifest = SyncedManifest(directory: directory)
 
         return Archive(
             archiveSync: ArchiveSync(
                 flipperArchive: FlipperArchive(
-                    storage: api.storage
+                    storage: flipperStorage
                 ),
                 mobileArchive: mobileArchive,
                 syncedManifest: syncedManifest),
             favoritesSync: FavoritesSync(
                 mobileFavorites: mobileFavorites,
                 flipperFavorites: FlipperFavorites(
-                    storage: api.storage
+                    storage: flipperStorage
                 ),
-                syncedFavorites: SyncedFavorites()),
+                syncedFavorites: SyncedFavorites(directory: directory)),
             mobileFavorites: mobileFavorites,
             mobileArchive: mobileArchive,
-            mobileNotes: NotesArchive(storage: FileStorage()),
-            deletedArchive: DeletedArchive(storage: FileStorage()),
+            mobileNotes: NotesArchive(
+                storage: FileStorage(),
+                directory: directory),
+            deletedArchive: DeletedArchive(
+                storage: FileStorage(),
+                directory: directory),
             syncedManifest: syncedManifest)
-    }()
+    }
 
     // MARK: Application Model
 
@@ -120,13 +137,13 @@ public final class Dependencies: ObservableObject, Sendable {
 
     @MainActor
     public lazy var archiveModel: ArchiveModel = {
-        .init(archive: archive, synchronization: synchronization)
+        .init(library: library, synchronization: synchronization)
     }()
 
     @MainActor
     public lazy var synchronization: Synchronization = {
         .init(
-            archive: archive,
+            library: library,
             device: device,
             system: api.system,
             storage: api.storage)
@@ -219,7 +236,7 @@ extension API {
     init(pairedDevice: PairedDevice) {
         self.init(
             system: FlipperSystemAPI(pairedDevice: pairedDevice),
-            storage: FlipperStorageAPI(pairedDevice: pairedDevice),
+            storage: FlipperStorageAPI(sessionProvider: pairedDevice),
             desktop: FlipperDesktopAPI(pairedDevice: pairedDevice),
             gui: FlipperGUIAPI(pairedDevice: pairedDevice),
             application: FlipperApplicationAPI(pairedDevice: pairedDevice))

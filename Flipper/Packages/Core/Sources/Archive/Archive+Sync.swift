@@ -5,6 +5,7 @@ extension Archive {
     func synchronize(
         _ progress: (Synchronization.Progress) -> Void
     ) async throws -> Int {
+        await waitUntilLoaded()
         guard !isLoading else {
             logger.critical("synchronize: archive isn't loaded")
             return 0
@@ -22,6 +23,16 @@ extension Archive {
 
     func cancelSync() {
         archiveSync.cancel()
+    }
+
+    func shareSyncedKeys() {
+        Task {
+            do {
+                SyncedManifest.share(try await syncedManifest.get())
+            } catch {
+                logger.error("share synced keys: \(error)")
+            }
+        }
     }
 
     func updateFavoriteItems() async throws {
